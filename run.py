@@ -6,10 +6,13 @@ from typing import Optional
 from dotenv import load_dotenv
 
 from experiments.engine_loader import load_all_model_engine_params
+from agent.src.customer_agent import SimulationMode
+from experiments.personas import load_personas
 from experiments.runners import (
     BatchOrchestratorRuntime,
     HeadlessRuntime,
     ScreenshotRuntime,
+    SimulationRuntime,
     SimpleEvaluationRuntime,
 )
 
@@ -98,6 +101,18 @@ def parse_args():
                         help='Resubmit failed experiments (keeps failure records)')
     parser.add_argument('--experiment-count-limit', type=int, default=None,
                         help='Maximum number of experiments to run (for debugging)')
+    parser.add_argument('--simulation-mode', choices=[mode.value for mode in SimulationMode],
+                        help='Run the structured customer behavior simulator instead of legacy runtimes')
+    parser.add_argument('--persona-path', type=str, default="config/personas/customer_personas.yaml",
+                        help='YAML file containing simulated customer personas')
+    parser.add_argument('--persona-limit', type=int, default=None,
+                        help='Maximum number of personas to run (for cheap tests)')
+    parser.add_argument('--max-clicks', type=int, default=1,
+                        help='Maximum click_product calls to accept per persona')
+    parser.add_argument('--dry-run', action='store_true', default=False,
+                        help='Print planned simulation work without calling models')
+    parser.add_argument('--mock-agent', action='store_true', default=False,
+                        help='Use deterministic mock behavior instead of LLM calls')
     return parser.parse_args()
 
 
@@ -117,6 +132,25 @@ async def main():
     # Validate dataset/subset combination for HuggingFace datasets
     if hf_dataset and not args.local_dataset:
         validate_dataset_subset(hf_dataset, args.subset)
+
+    if args.simulation_mode:
+        personas = load_personas(args.persona_path, persona_limit=args.persona_limit)
+        print(f"Using SimulationRuntime ({args.simulation_mode})")
+        runtime = SimulationRuntime(
+            engine_params_list=model_configs,
+            personas=personas,
+            simulation_mode=SimulationMode(args.simulation_mode),
+            experiment_count_limit=args.experiment_count_limit,
+            max_concurrent_tasks=MAX_CONCURRENT_MODELS,
+            max_clicks=args.max_clicks,
+            dry_run=args.dry_run,
+            mock=args.mock_agent,
+            local_dataset_path=args.local_dataset,
+            hf_dataset_name=None if args.local_dataset else hf_dataset,
+            hf_subset=args.subset,
+        )
+        await runtime.run()
+        return
 
     # Create and run the evaluation runtime
     # noinspection PyUnreachableCode

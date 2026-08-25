@@ -313,6 +313,119 @@ response: BaseMessage = await self._llm_with_tools.ainvoke(self.messages)</code>
     </section>
 
     <section>
+      <h2>Local Setup Notes</h2>
+      <p>The README setup command uses uv to install dependencies from the workspace configuration.</p>
+      <pre><code>uv sync --all-packages</code></pre>
+      <p><code>--all-packages</code> means install every package that is a member of this uv workspace. It does not blindly install every random <code>pyproject.toml</code> in the repo.</p>
+      <pre><code>[project]
+name = "ai-agent-impact"
+
+[tool.uv.workspace]
+members = [
+    "sandbox",
+    "agent",
+]</code></pre>
+      <p>In this repo, that means the root project <code>ai-agent-impact</code>, the <code>agent</code> package, and the <code>mock-app</code> package from <code>sandbox/</code>.</p>
+
+      <p><code>--all-groups</code> means also install every optional dependency group defined under <code>[dependency-groups]</code>, such as <code>analysis</code> and <code>dev</code>.</p>
+      <pre><code>uv sync --all-groups --all-packages</code></pre>
+      <p>This adds tools such as <code>pytest</code>, <code>ipykernel</code>, <code>matplotlib</code>, <code>seaborn</code>, <code>scipy</code>, and <code>statsmodels</code>.</p>
+    </section>
+
+    <section>
+      <h2>Data And API Keys</h2>
+      <p>For the default Hugging Face-backed screenshot run, no manual dataset download is needed. The code calls <code>datasets.load_dataset(...)</code>, which downloads and caches the selected dataset automatically.</p>
+      <pre><code>uv run run.py --runtime-type screenshot --hf-dataset rs --subset rating --include gpt-4o --experiment-count-limit 1</code></pre>
+      <p>The shorthand <code>rs</code> maps to <code>My-Custom-AI/ACE-RS</code>. Manual local files are only needed when running with <code>--local-dataset path/to/file.csv</code>.</p>
+
+      <p>To run GPT-4o locally, <code>.env</code> needs a real OpenAI API key, not a placeholder.</p>
+      <pre><code>nano .env
+
+# inside .env
+OPENAI_API_KEY=sk-your-real-key-here</code></pre>
+      <p>A quick non-secret check is:</p>
+      <pre><code>grep -E '^OPENAI_API_KEY=' .env | sed -E 's/=.*/=&lt;set&gt;/'</code></pre>
+    </section>
+
+    <section>
+      <h2>Debugging Notes</h2>
+      <div class="qa">
+        <p class="question">Why did installation fail with <code>can't find Rust compiler</code>?</p>
+        <p class="answer">The shell was using Python 3.14, while locked <code>tiktoken==0.9.0</code> had prebuilt wheels for Python 3.12/3.13 in this environment. uv tried to build <code>tiktoken</code> from source, which requires Rust. The practical fix was to use Python 3.12.</p>
+        <pre><code>uv python install 3.12
+uv sync --python 3.12 --all-groups --all-packages</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">Why did <code>ScreenshotRuntime</code> fail with missing <code>display_name</code>?</p>
+        <p class="answer"><code>_distribute_engine_params()</code> rebuilt a generic <code>EngineParams</code> object by hand and forgot required fields like <code>display_name</code>. The safer fix is to copy the original Pydantic model and update only the API key.</p>
+        <pre><code>from pydantic import SecretStr
+
+distributed_params.append(
+    engine_params.model_copy(update={"api_key": SecretStr(api_key)})
+)</code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>Detailed Runtime Workflow</h2>
+      <p>This is the sequential call chain for a local command like:</p>
+      <pre><code>uv run run.py --runtime-type screenshot --hf-dataset rs --subset rating --include gpt-4o --experiment-count-limit 1</code></pre>
+
+      <ol>
+        <li><code>uv</code> runs <code>run.py</code> inside the project virtual environment.</li>
+        <li><code>run.py</code> calls <code>load_dotenv()</code> so keys in <code>.env</code> are available.</li>
+        <li><code>asyncio.run(main())</code> starts the async event loop.</li>
+        <li><code>parse_args()</code> reads runtime, dataset, subset, model include filter, and experiment count limit.</li>
+        <li><code>load_all_model_engine_params("config/models", include=["gpt-4o"])</code> loads <code>config/models/gpt-4o.yaml</code>.</li>
+        <li><code>load_engine_params_from_yaml()</code> turns that YAML into an <code>OpenAIParams</code> object.</li>
+        <li><code>rs</code> is expanded to <code>My-Custom-AI/ACE-RS</code>.</li>
+        <li><code>validate_dataset_subset()</code> confirms <code>rating</code> is valid for ACE-RS.</li>
+        <li><code>ScreenshotRuntime(...)</code> is constructed.</li>
+        <li><code>ExperimentLoader(...)</code> chooses <code>_HFDatasetSource</code> because <code>hf_dataset_name</code> was provided.</li>
+        <li><code>hf_experiments_iter()</code> calls <code>load_dataset("My-Custom-AI/ACE-RS", "rating", split="data")</code>.</li>
+        <li>Each dataset row becomes an <code>ExperimentData</code> object containing query, products, experiment metadata, instructions, and screenshot.</li>
+        <li><code>ExperimentData.__post_init__()</code> generates the shopping prompt if no custom prompt exists.</li>
+        <li><code>ScreenshotRuntime._distribute_engine_params()</code> discovers available API keys such as <code>OPENAI_API_KEY</code>.</li>
+        <li><code>await runtime.run()</code> starts the screenshot runtime.</li>
+        <li><code>ExperimentWorkerService.run_experiments()</code> groups experiments by engine and creates async worker tasks.</li>
+        <li>The worker calls <code>ScreenshotRuntime.run_single_experiment(data, engine_params)</code>.</li>
+        <li><code>create_shopping_environment(data)</code> returns <code>DatasetShoppingEnvironment</code> for Hugging Face screenshots.</li>
+        <li><code>create_logger(...)</code> creates the journey output directory.</li>
+        <li><code>SimulatedShopper(...)</code> creates the shopping agent and registers <code>AddToCartTool</code>.</li>
+        <li><code>LMMAgent._create_llm_from_params()</code> creates <code>ChatOpenAI(model="gpt-4o-2024-11-20")</code>.</li>
+        <li><code>self.llm.bind_tools(self.tools)</code> creates a tool-enabled model wrapper.</li>
+        <li><code>shopper.arun()</code> prepares the first user message.</li>
+        <li><code>DatasetShoppingEnvironment.capture_screenshot()</code> converts the dataset PIL image into PNG bytes.</li>
+        <li><code>LMMAgent.add_message()</code> base64-encodes the screenshot and creates a multimodal <code>HumanMessage</code>.</li>
+        <li><code>LMMAgent.aget_response()</code> calls <code>await self._llm_with_tools.ainvoke(self.messages)</code>.</li>
+        <li>The model returns an <code>AIMessage</code> with reasoning text and an <code>add_to_cart</code> tool call.</li>
+        <li><code>ExperimentLogger.record_agent_interaction()</code> writes the response JSON.</li>
+        <li><code>SimulatedShopper._execute_tool_call()</code> validates the tool args with <code>AddToCartInput.model_validate(...)</code>.</li>
+        <li><code>ExperimentLogger.record_cart_item()</code> writes <code>selected_product.txt</code>.</li>
+        <li><code>ExperimentLogger._select_product()</code> matches tool args back to the product dataframe and sets <code>selected</code>.</li>
+        <li><code>finalize_journey_data()</code> writes <code>journey_log.json</code>, <code>engine_params.txt</code>, and <code>experiment_data.csv</code>.</li>
+        <li><code>aggregate_run_data()</code> scans journey outputs and writes aggregated CSVs.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Where To Add New Functions</h2>
+      <ul>
+        <li><span class="path">New CLI flag:</span> edit <code>run.py</code> in <code>parse_args()</code>, then pass the value into the selected runtime.</li>
+        <li><span class="path">New model config:</span> add a YAML file under <code>config/models/</code>, then run with <code>--include file-name-without-extension</code>.</li>
+        <li><span class="path">New provider:</span> update <code>EngineType</code> and provider params in <code>agent/src/typedefs.py</code>, YAML dispatch in <code>experiments/engine_loader.py</code>, and model creation in <code>agent/src/core/mllm.py</code>.</li>
+        <li><span class="path">Prompt changes:</span> edit <code>DEFAULT_PROMPT_TEMPLATE</code> or <code>_get_requirements_text()</code> in <code>experiments/config.py</code>.</li>
+        <li><span class="path">New instruction column:</span> update <code>InstructionConfig</code>, instruction parsing in <code>experiments/data_loader.py</code>, and requirement text in <code>experiments/config.py</code>.</li>
+        <li><span class="path">New tool:</span> define the tool schema in <code>agent/src/core/tools.py</code>, add it in <code>SimulatedShopper.__init__()</code>, handle it in <code>_execute_tool_call()</code>, and update logging/scoring if it affects outputs.</li>
+        <li><span class="path">Multi-step browsing:</span> start in <code>agent/src/shopper.py</code>. Add navigation tools, execute them, capture a new screenshot, append a tool response, and continue the loop until purchase.</li>
+        <li><span class="path">Scoring changes:</span> edit <code>ExperimentLogger._select_product()</code> in <code>agent/src/logger.py</code>.</li>
+        <li><span class="path">Output changes:</span> edit <code>ExperimentLogger.finalize_journey_data()</code> and aggregation in <code>experiments/results.py</code>.</li>
+        <li><span class="path">Concurrency changes:</span> edit <code>ExperimentWorkerService</code> in <code>experiments/runners/services/worker_service.py</code>. The default max is read from <code>MAX_CONCURRENT_MODELS</code> in <code>run.py</code>.</li>
+      </ul>
+    </section>
+
+    <section>
       <h2>One-Sentence Takeaway</h2>
       <p>ACES turns shopping into a controlled model-evaluation problem: present a product screenshot, force a structured purchase decision, and compare how different models choose under different marketplace conditions.</p>
     </section>

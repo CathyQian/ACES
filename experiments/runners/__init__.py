@@ -1,6 +1,7 @@
 from .batch_runtime.orchestrator import BatchOrchestratorRuntime
 from .headless_runtime import HeadlessRuntime
 from .screenshot_runtime import ScreenshotRuntime
+from .simulation_runtime import SimulationRuntime
 from .simple_runtime import BaseEvaluationRuntime, SimpleEvaluationRuntime
 
 __all__ = [
@@ -8,5 +9,6 @@ __all__ = [
     "BatchOrchestratorRuntime",
     "HeadlessRuntime",
     "ScreenshotRuntime",
+    "SimulationRuntime",
     "SimpleEvaluationRuntime",
 ]

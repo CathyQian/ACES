@@ -16,6 +16,7 @@ from agent.src.typedefs import (
     GeminiParams,
     HuggingFaceParams,
     OpenAIParams,
+    OpenAICompatibleParams,
     BedrockParams,
 )
 
@@ -61,6 +62,8 @@ def load_engine_params_from_yaml(file_path: str) -> EngineParams:
         return BedrockParams.from_dict(config_dict)
     elif engine_type == EngineType.OPENAI:
         return OpenAIParams.from_dict(config_dict)
+    elif engine_type == EngineType.OPENAI_COMPATIBLE:
+        return OpenAICompatibleParams.from_dict(config_dict)
     elif engine_type == EngineType.ANTHROPIC:
         return AnthropicParams.from_dict(config_dict)
     elif engine_type == EngineType.GEMINI:

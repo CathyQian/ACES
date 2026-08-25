@@ -151,12 +151,103 @@ uv run run.py --debug
 uv run run.py --runtime-type batch --force-submit
 ```
 
+## Running Customer Behavior Simulations
+
+ACES also includes a structured customer behavior simulator for estimating how LLM-based agents may simulate product clicks and purchases. This path is separate from the legacy screenshot choice runtime: it exposes structured listing-page fields for click simulation and richer product-detail fields for purchase simulation.
+
+### Simulation Modes
+
+Use `--simulation-mode` to run one of three behavior modes:
+
+| Mode | What it simulates | Data exposed |
+|------|-------------------|--------------|
+| `ctr_only` | Which product a simulated customer would click | Listing-page fields: thumbnail URL, title, price, original price, discount, rating, review count, sponsored flag, badges, and position |
+| `purchase_only` | Which product a simulated customer would purchase | Detail-page fields: title, brand, price, image URLs, rating, review count, description, benefits/specs when available, availability, and badges |
+| `ctr_and_purchase` | Full funnel from click to purchase | Listing-page fields first, then detail-page fields for purchase evaluation |
+
+Example dry run with no model calls:
+
+```bash
+uv run run.py \
+  --simulation-mode ctr_and_purchase \
+  --hf-dataset rs \
+  --subset rating \
+  --include gpt-4o \
+  --experiment-count-limit 1 \
+  --persona-limit 1 \
+  --dry-run
+```
+
+Example zero-token mock run that writes behavior outputs:
+
+```bash
+uv run run.py \
+  --simulation-mode ctr_and_purchase \
+  --hf-dataset rs \
+  --subset rating \
+  --include gpt-4o \
+  --experiment-count-limit 1 \
+  --persona-limit 1 \
+  --mock-agent
+```
+
+Example small real CTR run:
+
+```bash
+uv run run.py \
+  --simulation-mode ctr_only \
+  --hf-dataset rs \
+  --subset rating \
+  --include gpt-4o \
+  --experiment-count-limit 1 \
+  --persona-limit 1 \
+  --max-clicks 1
+```
+
+### Personas
+
+Customer personas are loaded from:
+
+```text
+config/personas/customer_personas.yaml
+```
+
+The default file defines 10 simulated customer types, including budget-sensitive, premium-quality, visual impulse, brand-loyal, deal-hunting, skeptical, convenience-first, spec-driven, social-proof, and balanced customers.
+
+Use `--persona-limit` for cheap local tests:
+
+```bash
+--persona-limit 1
+```
+
+### Open Source Models
+
+For local or open-source models such as Qwen, use an OpenAI-compatible endpoint and a model YAML with `engine_type: openai_compatible`:
+
+```yaml
+engine_type: openai_compatible
+model: Qwen/Qwen2.5-VL-7B-Instruct
+display_name: Qwen2.5-VL-7B
+temperature: 0.0
+base_url: http://localhost:8000/v1
+api_key: dummy
+```
+
+The behavior simulator intentionally supports a narrower provider surface: OpenAI, Anthropic, Hugging Face, and OpenAI-compatible endpoints.
+
 ## Output
 
 All experiment results are stored in the `experiment_logs/` directory, organized by dataset and model configuration. Results include:
 - Detailed interaction logs and agent reasoning traces
 - Final purchase decisions
 - Aggregated results in `aggregated_experiment_data.csv`
+
+Customer behavior simulation outputs are also stored under `experiment_logs/`. They include:
+
+- `behavior_data.csv`: product-level impressions, clicks, purchases, probabilities, reasons, model, persona, and simulation mode
+- `simulation_result.json`: structured per-run click/purchase result
+- `behavior_aggregated_data.csv`: combined product-level behavior rows for the run
+- `behavior_summary.csv`: aggregate impressions, clicks, purchases, CTR, purchase rate, and click-to-purchase rate
 
 ## Analysis
 

@@ -8,6 +8,9 @@ from pydantic import BaseModel, Field
 
 class ValidTools(StrEnum):
     ADD_TO_CART = "add_to_cart"
+    CLICK_PRODUCT = "click_product"
+    PURCHASE_PRODUCT = "purchase_product"
+    NO_PURCHASE = "no_purchase"
 
 
 class AddToCartInput(BaseModel):
@@ -24,3 +27,48 @@ class AddToCartTool(BaseTool):
 
     def _run(self, product_name: str) -> str:
         return f"Added {product_name} to cart"
+
+
+class ClickProductInput(BaseModel):
+    product_id: str = Field(description="The stable identifier of the product clicked.")
+    product_title: str = Field(description="The exact title of the product clicked.")
+    click_reason: str = Field(description="Why this product attracted the simulated customer.")
+    click_probability: float = Field(ge=0.0, le=1.0, description="Estimated probability that this customer would click the product.")
+
+
+class ClickProductTool(BaseTool):
+    name: str = ValidTools.CLICK_PRODUCT
+    description: str = "Click a product that attracted the simulated customer's attention from a listing page."
+    args_schema: ArgsSchema = ClickProductInput
+
+    def _run(self, product_title: str) -> str:
+        return f"Clicked {product_title}"
+
+
+class PurchaseProductInput(BaseModel):
+    product_id: str = Field(description="The stable identifier of the product purchased.")
+    product_title: str = Field(description="The exact title of the product purchased.")
+    purchase_reason: str = Field(description="Why this simulated customer would purchase the product.")
+    purchase_probability: float = Field(ge=0.0, le=1.0, description="Estimated probability that this customer would purchase the product.")
+
+
+class PurchaseProductTool(BaseTool):
+    name: str = ValidTools.PURCHASE_PRODUCT
+    description: str = "Purchase a product after evaluating available product detail information."
+    args_schema: ArgsSchema = PurchaseProductInput
+
+    def _run(self, product_title: str) -> str:
+        return f"Purchased {product_title}"
+
+
+class NoPurchaseInput(BaseModel):
+    reason: str = Field(description="Why this simulated customer would not purchase any product.")
+
+
+class NoPurchaseTool(BaseTool):
+    name: str = ValidTools.NO_PURCHASE
+    description: str = "Decline to purchase when none of the products fit the simulated customer's needs."
+    args_schema: ArgsSchema = NoPurchaseInput
+
+    def _run(self, reason: str) -> str:
+        return f"No purchase: {reason}"

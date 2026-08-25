@@ -19,6 +19,7 @@ class EngineType(StrEnum):
     """Supported LLM engine types."""
     BEDROCK = "bedrock"
     OPENAI = "openai"
+    OPENAI_COMPATIBLE = "openai_compatible"
     ANTHROPIC = "anthropic"
     GEMINI = "gemini"
     HUGGINGFACE = "huggingface"
@@ -27,7 +28,7 @@ class EngineType(StrEnum):
     def env_var_prefix(self) -> str:
         """ Map engine types to environment variable prefixes """
         match self:
-            case EngineType.OPENAI:
+            case EngineType.OPENAI | EngineType.OPENAI_COMPATIBLE:
                 return "OPENAI_API_KEY"
             case EngineType.ANTHROPIC:
                 return "ANTHROPIC_API_KEY"
@@ -107,6 +108,13 @@ class OpenAIParams(EngineParams):
     presence_penalty: Optional[float] = Field(None, ge=-2.0, le=2.0, description="Presence penalty")
     stop: Optional[List[str]] = Field(None, description="Stop sequences")
     reasoning_effort: Optional[Literal["minimal", "none", "low", "medium", "high"]] = Field(None)
+
+
+class OpenAICompatibleParams(OpenAIParams):
+    """OpenAI-compatible endpoint parameters for local/open-source models."""
+
+    engine_type: EngineType = Field(EngineType.OPENAI_COMPATIBLE, frozen=True)
+    base_url: str = Field(..., description="OpenAI-compatible API base URL")
 
 
 class AnthropicParams(EngineParams):

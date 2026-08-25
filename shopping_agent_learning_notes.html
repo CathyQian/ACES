@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ACES Shopping Agent Learning Notes</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #182230;
+      --muted: #586474;
+      --line: #d9e1ea;
+      --panel: #f7f9fb;
+      --accent: #176b87;
+      --accent-soft: #e7f4f6;
+      --code-bg: #101820;
+      --code-ink: #edf5f7;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.58;
+      color: var(--ink);
+      background: #ffffff;
+    }
+
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 44px 24px 64px;
+    }
+
+    header {
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 24px;
+      margin-bottom: 28px;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: 34px;
+      line-height: 1.15;
+      letter-spacing: 0;
+    }
+
+    h2 {
+      margin: 34px 0 12px;
+      font-size: 22px;
+      letter-spacing: 0;
+    }
+
+    h3 {
+      margin: 24px 0 8px;
+      font-size: 17px;
+      letter-spacing: 0;
+    }
+
+    p {
+      margin: 0 0 14px;
+    }
+
+    ul, ol {
+      margin: 10px 0 18px;
+      padding-left: 24px;
+    }
+
+    li {
+      margin: 6px 0;
+    }
+
+    code {
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      font-size: 0.94em;
+      background: var(--accent-soft);
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+
+    pre {
+      margin: 14px 0 20px;
+      padding: 16px;
+      overflow-x: auto;
+      background: var(--code-bg);
+      color: var(--code-ink);
+      border-radius: 8px;
+      line-height: 1.45;
+    }
+
+    pre code {
+      background: transparent;
+      padding: 0;
+      color: inherit;
+      font-size: 13px;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration-thickness: 1px;
+      text-underline-offset: 3px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      max-width: 760px;
+      font-size: 17px;
+    }
+
+    .callout {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      border-radius: 8px;
+      padding: 16px 18px;
+      margin: 18px 0 24px;
+    }
+
+    .path {
+      font-weight: 650;
+    }
+
+    .qa {
+      border-top: 1px solid var(--line);
+      padding-top: 18px;
+      margin-top: 18px;
+    }
+
+    .question {
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .answer {
+      color: var(--muted);
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+      margin: 14px 0 22px;
+    }
+
+    .step {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      background: #ffffff;
+    }
+
+    .step strong {
+      display: block;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>ACES Shopping Agent Learning Notes</h1>
+      <p class="subtitle">A concise summary of the repo walk-through and Python concepts discussed while reading the ACES shopping-agent code.</p>
+    </header>
+
+    <section>
+      <h2>Repo Mental Model</h2>
+      <p>ACES is an evaluation harness for AI shopping behavior. It shows a multimodal model a storefront screenshot, asks it to choose one product, requires the final choice through an <code>add_to_cart</code> tool call, and logs the selected product for analysis.</p>
+
+      <div class="flow">
+        <div class="step"><strong>1. Entry Point</strong><code>run.py</code> selects dataset, runtime, and model configs.</div>
+        <div class="step"><strong>2. Runtime</strong><code>ScreenshotRuntime</code>, <code>SimpleEvaluationRuntime</code>, or <code>BatchOrchestratorRuntime</code> runs experiments.</div>
+        <div class="step"><strong>3. Environment</strong>The agent receives a live or pre-captured shopping-page screenshot.</div>
+        <div class="step"><strong>4. Agent</strong><code>SimulatedShopper</code> sends prompt plus image to the LLM.</div>
+        <div class="step"><strong>5. Tool Call</strong>The LLM returns structured <code>add_to_cart</code> arguments.</div>
+        <div class="step"><strong>6. Logging</strong><code>ExperimentLogger</code> matches the tool call back to a product row.</div>
+      </div>
+
+      <div class="callout">
+        <p><strong>Important distinction:</strong> the default shopping flow is not a long multi-step browser planner. It is mostly a single-shot VLM product chooser over a screenshot, with tool calling used to make the purchase decision structured and scoreable.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Key Files To Read</h2>
+      <ol>
+        <li><span class="path">README.md</span>: project purpose, runtime modes, datasets, and output structure.</li>
+        <li><span class="path">run.py</span>: CLI entry point that chooses the runtime and model configs.</li>
+        <li><span class="path">agent/src/shopper.py</span>: the core shopping-agent loop.</li>
+        <li><span class="path">agent/src/core/mllm.py</span>: LangChain wrapper for provider-specific chat models, messages, images, and tool binding.</li>
+        <li><span class="path">agent/src/core/tools.py</span>: the <code>add_to_cart</code> tool schema.</li>
+        <li><span class="path">experiments/config.py</span>: experiment data model and default shopping prompt.</li>
+        <li><span class="path">experiments/runners/screenshot_runtime/base.py</span>: default screenshot-based runtime.</li>
+        <li><span class="path">agent/src/logger.py</span>: maps the model's tool call back to the product dataframe and writes results.</li>
+        <li><span class="path">sandbox/app.py</span>: mock storefront used by live browser experiments.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Core Code Path</h2>
+      <pre><code>run.py
+  -> ScreenshotRuntime.run()
+  -> ExperimentLoader.experiments_iter()
+  -> ScreenshotRuntime.run_single_experiment()
+  -> SimulatedShopper.arun()
+  -> LMMAgent.aget_response()
+  -> model emits add_to_cart(...)
+  -> ExperimentLogger.record_cart_item()
+  -> experiment_logs/.../experiment_data.csv</code></pre>
+    </section>
+
+    <section>
+      <h2>Python Concepts From The Q&amp;A</h2>
+
+      <div class="qa">
+        <p class="question">What does <code>async def main()</code> mean?</p>
+        <p class="answer">It defines <code>main</code> as an asynchronous coroutine. It can use <code>await</code> to pause while slow work, such as model calls or experiment execution, is in progress. <code>asyncio.run(main())</code> starts the event loop and runs it.</p>
+        <pre><code>async def main():
+    runtime = ScreenshotRuntime(...)
+    await runtime.run()
+
+if __name__ == "__main__":
+    asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">What does <code>@backoff.on_exception(...)</code> do?</p>
+        <p class="answer">It decorates a function with retry behavior. In <code>shopper.py</code>, it means retry when a <code>ValueError</code> occurs, wait one second between attempts, and stop after five total tries.</p>
+        <pre><code>@backoff.on_exception(backoff.constant, ValueError, max_tries=5, interval=1)
+async def _get_response(self) -&gt; AIMessage:
+    return await self.agent.get_response()</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">Are class annotations like <code>llm: BaseChatModel</code> global parameters?</p>
+        <p class="answer">No. They are type annotations for instance attributes. The real values are assigned later on <code>self</code> inside <code>__init__</code>.</p>
+        <pre><code>class LMMAgent:
+    llm: BaseChatModel
+    messages: List[SystemMessage | HumanMessage | AIMessage | ToolMessage]
+
+    def __init__(self, ...):
+        self.llm = ...
+        self.messages = []</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">Why are LLMs hosted in AWS Bedrock?</p>
+        <p class="answer">In this repo, not all LLMs are hosted in Bedrock. Bedrock is one supported provider backend, currently used for Amazon Nova Lite. Other configs route to OpenAI, Anthropic, or Gemini based on <code>engine_type</code>.</p>
+        <pre><code>if engine_type == EngineType.BEDROCK:
+    return ChatBedrock(...)
+elif engine_type == EngineType.OPENAI:
+    return ChatOpenAI(...)
+elif engine_type == EngineType.ANTHROPIC:
+    return ChatAnthropic(...)
+elif engine_type == EngineType.GEMINI:
+    return ChatGoogleGenerativeAI(...)</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">What does <code>self._llm_with_tools = cast(BaseChatModel, self.llm.bind_tools(self.tools))</code> do?</p>
+        <p class="answer">It creates a tool-enabled version of the chat model. <code>bind_tools</code> tells LangChain to include tool definitions in model requests. <code>cast</code> only helps the type checker; it does not change runtime behavior.</p>
+      </div>
+
+      <div class="qa">
+        <p class="question">What does <code>@staticmethod</code> do?</p>
+        <p class="answer">It marks a method that belongs logically inside a class but does not need <code>self</code> or <code>cls</code>. It can be called from the class or an instance.</p>
+        <pre><code>ExperimentData.model_output_dir(base_output_dir, model_params)
+data.model_output_dir(base_output_dir, model_params)</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">What does <code>@dataclass</code> do?</p>
+        <p class="answer">It automatically generates common class boilerplate such as <code>__init__</code> from the declared fields. In <code>ExperimentData</code>, it makes experiment records easy to construct and then runs <code>__post_init__</code> to generate a prompt if needed.</p>
+      </div>
+
+      <div class="qa">
+        <p class="question">What does <code>@property</code> do?</p>
+        <p class="answer">It lets a method be accessed like an attribute. In <code>ScreenshotRuntime</code>, <code>runtime.experiments_iter</code> calls the method and returns the configured experiment iterator.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Pydantic And LangChain Core</h2>
+
+      <h3>Pydantic</h3>
+      <p>Pydantic defines and validates structured contracts: model parameters, app settings, and tool arguments.</p>
+      <pre><code>class EngineParams(BaseModel):
+    engine_type: EngineType = Field(..., description="Type of LLM engine to use")
+    model: str = Field(..., description="Model name/identifier")
+    temperature: float = Field(0.0, ge=0.0, le=2.0)
+
+    @field_validator("model")
+    def validate_model(cls, v):
+        if not v or not v.strip():
+            raise ValueError("Model name cannot be empty")
+        return v.strip()</code></pre>
+
+      <pre><code>class AddToCartInput(BaseModel):
+    product_title: str = Field(description="The exact title shown in the screenshot.")
+    price: float = Field(description="The price of the product.")
+    rating: float = Field(description="The rating of the product.")
+    number_of_reviews: int = Field(description="The number of reviews.")</code></pre>
+
+      <h3>LangChain</h3>
+      <p>LangChain abstracts over model providers, formats chat messages, binds tools, and invokes the model.</p>
+      <pre><code>self.llm = LMMAgent._create_llm_from_params(engine_params)
+self.tools = LMMAgent._process_tools(tools or [])
+self._llm_with_tools = cast(BaseChatModel, self.llm.bind_tools(self.tools))
+
+response: BaseMessage = await self._llm_with_tools.ainvoke(self.messages)</code></pre>
+    </section>
+
+    <section>
+      <h2>Local Setup Notes</h2>
+      <p>The README setup command uses uv to install dependencies from the workspace configuration.</p>
+      <pre><code>uv sync --all-packages</code></pre>
+      <p><code>--all-packages</code> means install every package that is a member of this uv workspace. It does not blindly install every random <code>pyproject.toml</code> in the repo.</p>
+      <pre><code>[project]
+name = "ai-agent-impact"
+
+[tool.uv.workspace]
+members = [
+    "sandbox",
+    "agent",
+]</code></pre>
+      <p>In this repo, that means the root project <code>ai-agent-impact</code>, the <code>agent</code> package, and the <code>mock-app</code> package from <code>sandbox/</code>.</p>
+
+      <p><code>--all-groups</code> means also install every optional dependency group defined under <code>[dependency-groups]</code>, such as <code>analysis</code> and <code>dev</code>.</p>
+      <pre><code>uv sync --all-groups --all-packages</code></pre>
+      <p>This adds tools such as <code>pytest</code>, <code>ipykernel</code>, <code>matplotlib</code>, <code>seaborn</code>, <code>scipy</code>, and <code>statsmodels</code>.</p>
+    </section>
+
+    <section>
+      <h2>Data And API Keys</h2>
+      <p>For the default Hugging Face-backed screenshot run, no manual dataset download is needed. The code calls <code>datasets.load_dataset(...)</code>, which downloads and caches the selected dataset automatically.</p>
+      <pre><code>uv run run.py --runtime-type screenshot --hf-dataset rs --subset rating --include gpt-4o --experiment-count-limit 1</code></pre>
+      <p>The shorthand <code>rs</code> maps to <code>My-Custom-AI/ACE-RS</code>. Manual local files are only needed when running with <code>--local-dataset path/to/file.csv</code>.</p>
+
+      <p>To run GPT-4o locally, <code>.env</code> needs a real OpenAI API key, not a placeholder.</p>
+      <pre><code>nano .env
+
+# inside .env
+OPENAI_API_KEY=sk-your-real-key-here</code></pre>
+      <p>A quick non-secret check is:</p>
+      <pre><code>grep -E '^OPENAI_API_KEY=' .env | sed -E 's/=.*/=&lt;set&gt;/'</code></pre>
+    </section>
+
+    <section>
+      <h2>Debugging Notes</h2>
+      <div class="qa">
+        <p class="question">Why did installation fail with <code>can't find Rust compiler</code>?</p>
+        <p class="answer">The shell was using Python 3.14, while locked <code>tiktoken==0.9.0</code> had prebuilt wheels for Python 3.12/3.13 in this environment. uv tried to build <code>tiktoken</code> from source, which requires Rust. The practical fix was to use Python 3.12.</p>
+        <pre><code>uv python install 3.12
+uv sync --python 3.12 --all-groups --all-packages</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">Why did <code>ScreenshotRuntime</code> fail with missing <code>display_name</code>?</p>
+        <p class="answer"><code>_distribute_engine_params()</code> rebuilt a generic <code>EngineParams</code> object by hand and forgot required fields like <code>display_name</code>. The safer fix is to copy the original Pydantic model and update only the API key.</p>
+        <pre><code>from pydantic import SecretStr
+
+distributed_params.append(
+    engine_params.model_copy(update={"api_key": SecretStr(api_key)})
+)</code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>Detailed Runtime Workflow</h2>
+      <p>This is the sequential call chain for a local command like:</p>
+      <pre><code>uv run run.py --runtime-type screenshot --hf-dataset rs --subset rating --include gpt-4o --experiment-count-limit 1</code></pre>
+
+      <ol>
+        <li><code>uv</code> runs <code>run.py</code> inside the project virtual environment.</li>
+        <li><code>run.py</code> calls <code>load_dotenv()</code> so keys in <code>.env</code> are available.</li>
+        <li><code>asyncio.run(main())</code> starts the async event loop.</li>
+        <li><code>parse_args()</code> reads runtime, dataset, subset, model include filter, and experiment count limit.</li>
+        <li><code>load_all_model_engine_params("config/models", include=["gpt-4o"])</code> loads <code>config/models/gpt-4o.yaml</code>.</li>
+        <li><code>load_engine_params_from_yaml()</code> turns that YAML into an <code>OpenAIParams</code> object.</li>
+        <li><code>rs</code> is expanded to <code>My-Custom-AI/ACE-RS</code>.</li>
+        <li><code>validate_dataset_subset()</code> confirms <code>rating</code> is valid for ACE-RS.</li>
+        <li><code>ScreenshotRuntime(...)</code> is constructed.</li>
+        <li><code>ExperimentLoader(...)</code> chooses <code>_HFDatasetSource</code> because <code>hf_dataset_name</code> was provided.</li>
+        <li><code>hf_experiments_iter()</code> calls <code>load_dataset("My-Custom-AI/ACE-RS", "rating", split="data")</code>.</li>
+        <li>Each dataset row becomes an <code>ExperimentData</code> object containing query, products, experiment metadata, instructions, and screenshot.</li>
+        <li><code>ExperimentData.__post_init__()</code> generates the shopping prompt if no custom prompt exists.</li>
+        <li><code>ScreenshotRuntime._distribute_engine_params()</code> discovers available API keys such as <code>OPENAI_API_KEY</code>.</li>
+        <li><code>await runtime.run()</code> starts the screenshot runtime.</li>
+        <li><code>ExperimentWorkerService.run_experiments()</code> groups experiments by engine and creates async worker tasks.</li>
+        <li>The worker calls <code>ScreenshotRuntime.run_single_experiment(data, engine_params)</code>.</li>
+        <li><code>create_shopping_environment(data)</code> returns <code>DatasetShoppingEnvironment</code> for Hugging Face screenshots.</li>
+        <li><code>create_logger(...)</code> creates the journey output directory.</li>
+        <li><code>SimulatedShopper(...)</code> creates the shopping agent and registers <code>AddToCartTool</code>.</li>
+        <li><code>LMMAgent._create_llm_from_params()</code> creates <code>ChatOpenAI(model="gpt-4o-2024-11-20")</code>.</li>
+        <li><code>self.llm.bind_tools(self.tools)</code> creates a tool-enabled model wrapper.</li>
+        <li><code>shopper.arun()</code> prepares the first user message.</li>
+        <li><code>DatasetShoppingEnvironment.capture_screenshot()</code> converts the dataset PIL image into PNG bytes.</li>
+        <li><code>LMMAgent.add_message()</code> base64-encodes the screenshot and creates a multimodal <code>HumanMessage</code>.</li>
+        <li><code>LMMAgent.aget_response()</code> calls <code>await self._llm_with_tools.ainvoke(self.messages)</code>.</li>
+        <li>The model returns an <code>AIMessage</code> with reasoning text and an <code>add_to_cart</code> tool call.</li>
+        <li><code>ExperimentLogger.record_agent_interaction()</code> writes the response JSON.</li>
+        <li><code>SimulatedShopper._execute_tool_call()</code> validates the tool args with <code>AddToCartInput.model_validate(...)</code>.</li>
+        <li><code>ExperimentLogger.record_cart_item()</code> writes <code>selected_product.txt</code>.</li>
+        <li><code>ExperimentLogger._select_product()</code> matches tool args back to the product dataframe and sets <code>selected</code>.</li>
+        <li><code>finalize_journey_data()</code> writes <code>journey_log.json</code>, <code>engine_params.txt</code>, and <code>experiment_data.csv</code>.</li>
+        <li><code>aggregate_run_data()</code> scans journey outputs and writes aggregated CSVs.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Where To Add New Functions</h2>
+      <ul>
+        <li><span class="path">New CLI flag:</span> edit <code>run.py</code> in <code>parse_args()</code>, then pass the value into the selected runtime.</li>
+        <li><span class="path">New model config:</span> add a YAML file under <code>config/models/</code>, then run with <code>--include file-name-without-extension</code>.</li>
+        <li><span class="path">New provider:</span> update <code>EngineType</code> and provider params in <code>agent/src/typedefs.py</code>, YAML dispatch in <code>experiments/engine_loader.py</code>, and model creation in <code>agent/src/core/mllm.py</code>.</li>
+        <li><span class="path">Prompt changes:</span> edit <code>DEFAULT_PROMPT_TEMPLATE</code> or <code>_get_requirements_text()</code> in <code>experiments/config.py</code>.</li>
+        <li><span class="path">New instruction column:</span> update <code>InstructionConfig</code>, instruction parsing in <code>experiments/data_loader.py</code>, and requirement text in <code>experiments/config.py</code>.</li>
+        <li><span class="path">New tool:</span> define the tool schema in <code>agent/src/core/tools.py</code>, add it in <code>SimulatedShopper.__init__()</code>, handle it in <code>_execute_tool_call()</code>, and update logging/scoring if it affects outputs.</li>
+        <li><span class="path">Multi-step browsing:</span> start in <code>agent/src/shopper.py</code>. Add navigation tools, execute them, capture a new screenshot, append a tool response, and continue the loop until purchase.</li>
+        <li><span class="path">Scoring changes:</span> edit <code>ExperimentLogger._select_product()</code> in <code>agent/src/logger.py</code>.</li>
+        <li><span class="path">Output changes:</span> edit <code>ExperimentLogger.finalize_journey_data()</code> and aggregation in <code>experiments/results.py</code>.</li>
+        <li><span class="path">Concurrency changes:</span> edit <code>ExperimentWorkerService</code> in <code>experiments/runners/services/worker_service.py</code>. The default max is read from <code>MAX_CONCURRENT_MODELS</code> in <code>run.py</code>.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>One-Sentence Takeaway</h2>
+      <p>ACES turns shopping into a controlled model-evaluation problem: present a product screenshot, force a structured purchase decision, and compare how different models choose under different marketplace conditions.</p>
+    </section>
+  </main>
+</body>
+</html>

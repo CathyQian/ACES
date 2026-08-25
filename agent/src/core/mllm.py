@@ -104,7 +104,7 @@ class LMMAgent:
                 credentials_profile_name=config.aws_credentials_profile_name,
                 region=params.region_name,
             )
-        elif engine_type == EngineType.OPENAI:
+        elif engine_type in (EngineType.OPENAI, EngineType.OPENAI_COMPATIBLE):
             # Extract OpenAI-specific parameters
             openai_kwargs = {}
             if max_tokens:
@@ -115,14 +115,16 @@ class LMMAgent:
             for field in ["top_p", "frequency_penalty", "presence_penalty", "stop"]:
                 if field in params_dict and params_dict[field] is not None:
                     openai_kwargs[field] = params_dict[field]
+            if engine_type == EngineType.OPENAI_COMPATIBLE and params.base_url:
+                openai_kwargs["base_url"] = params.base_url
             
             final_api_key = api_key or config.openai_api_key
-            if not final_api_key:
+            if not final_api_key and engine_type == EngineType.OPENAI:
                 raise ValueError("No OpenAI API key provided. Set OPENAI_API_KEY environment variable or provide api_key parameter.")
             
             return ChatOpenAI(
                 model=model,
-                api_key=final_api_key,
+                api_key=final_api_key or "dummy",
                 temperature=temperature,
                 **openai_kwargs
             )

@@ -269,3 +269,20 @@ class TestApiKeyLoading:
         monkeypatch.delenv("OPENAI_API_KEY_2", raising=False)
         keys = ScreenshotRuntime.load_api_keys_for_provider(EngineType.OPENAI)
         assert keys == []
+
+
+class TestDistributedEngineParams:
+    def test_distribution_preserves_required_model_fields(
+        self, monkeypatch, mock_openai_params
+    ):
+        monkeypatch.setenv("OPENAI_API_KEY", "runtime-key")
+        runtime = object.__new__(ScreenshotRuntime)
+        runtime.engine_params_list = [mock_openai_params]
+
+        distributed = runtime._distribute_engine_params()
+
+        assert len(distributed) == 1
+        assert distributed[0].api_key.get_secret_value() == "runtime-key"
+        assert distributed[0].display_name == mock_openai_params.display_name
+        assert distributed[0].model == mock_openai_params.model
+        assert type(distributed[0]) is type(mock_openai_params)

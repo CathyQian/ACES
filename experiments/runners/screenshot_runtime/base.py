@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from typing import Iterable, List, Optional
 
+from pydantic import SecretStr
 from rich import print as _print
 
 from agent.src.environment import BaseShoppingEnvironment
@@ -265,39 +266,11 @@ class ScreenshotRuntime(BaseEvaluationRuntime):
                 distributed_params.append(engine_params)
                 continue
 
-            # Create copies with different API keys
-            for i, api_key in enumerate(api_keys):
-                params_copy = EngineParams(
-                    engine_type=engine_params.engine_type,
-                    model=engine_params.model,
-                    api_key=api_key,
-                    temperature=engine_params.temperature,
-                    max_new_tokens=engine_params.max_new_tokens,
+            # Create type-preserving copies with different API keys.
+            for api_key in api_keys:
+                distributed_params.append(
+                    engine_params.model_copy(update={"api_key": SecretStr(api_key)})
                 )
-
-                # Copy any additional parameters
-                for attr_name in dir(engine_params):
-                    if not attr_name.startswith("_") and hasattr(
-                        params_copy, attr_name
-                    ):
-                        if attr_name not in [
-                            "engine_type",
-                            "model",
-                            "config_name",
-                            "api_key",
-                            "temperature",
-                            "max_new_tokens",
-                        ]:
-                            try:
-                                setattr(
-                                    params_copy,
-                                    attr_name,
-                                    getattr(engine_params, attr_name),
-                                )
-                            except AttributeError:
-                                pass  # Skip read-only attributes
-
-                distributed_params.append(params_copy)
 
         _print(
             f"[bold blue]Created {len(distributed_params)} distributed engine configurations from {len(self.engine_params_list)} original engines"

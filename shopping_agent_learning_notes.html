@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ACES Shopping Agent Learning Notes</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #182230;
+      --muted: #586474;
+      --line: #d9e1ea;
+      --panel: #f7f9fb;
+      --accent: #176b87;
+      --accent-soft: #e7f4f6;
+      --code-bg: #101820;
+      --code-ink: #edf5f7;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.58;
+      color: var(--ink);
+      background: #ffffff;
+    }
+
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 44px 24px 64px;
+    }
+
+    header {
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 24px;
+      margin-bottom: 28px;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: 34px;
+      line-height: 1.15;
+      letter-spacing: 0;
+    }
+
+    h2 {
+      margin: 34px 0 12px;
+      font-size: 22px;
+      letter-spacing: 0;
+    }
+
+    h3 {
+      margin: 24px 0 8px;
+      font-size: 17px;
+      letter-spacing: 0;
+    }
+
+    p {
+      margin: 0 0 14px;
+    }
+
+    ul, ol {
+      margin: 10px 0 18px;
+      padding-left: 24px;
+    }
+
+    li {
+      margin: 6px 0;
+    }
+
+    code {
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      font-size: 0.94em;
+      background: var(--accent-soft);
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+
+    pre {
+      margin: 14px 0 20px;
+      padding: 16px;
+      overflow-x: auto;
+      background: var(--code-bg);
+      color: var(--code-ink);
+      border-radius: 8px;
+      line-height: 1.45;
+    }
+
+    pre code {
+      background: transparent;
+      padding: 0;
+      color: inherit;
+      font-size: 13px;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration-thickness: 1px;
+      text-underline-offset: 3px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      max-width: 760px;
+      font-size: 17px;
+    }
+
+    .callout {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      border-radius: 8px;
+      padding: 16px 18px;
+      margin: 18px 0 24px;
+    }
+
+    .path {
+      font-weight: 650;
+    }
+
+    .qa {
+      border-top: 1px solid var(--line);
+      padding-top: 18px;
+      margin-top: 18px;
+    }
+
+    .question {
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .answer {
+      color: var(--muted);
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+      margin: 14px 0 22px;
+    }
+
+    .step {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      background: #ffffff;
+    }
+
+    .step strong {
+      display: block;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>ACES Shopping Agent Learning Notes</h1>
+      <p class="subtitle">A concise summary of the repo walk-through and Python concepts discussed while reading the ACES shopping-agent code.</p>
+    </header>
+
+    <section>
+      <h2>Repo Mental Model</h2>
+      <p>ACES is an evaluation harness for AI shopping behavior. It shows a multimodal model a storefront screenshot, asks it to choose one product, requires the final choice through an <code>add_to_cart</code> tool call, and logs the selected product for analysis.</p>
+
+      <div class="flow">
+        <div class="step"><strong>1. Entry Point</strong><code>run.py</code> selects dataset, runtime, and model configs.</div>
+        <div class="step"><strong>2. Runtime</strong><code>ScreenshotRuntime</code>, <code>SimpleEvaluationRuntime</code>, or <code>BatchOrchestratorRuntime</code> runs experiments.</div>
+        <div class="step"><strong>3. Environment</strong>The agent receives a live or pre-captured shopping-page screenshot.</div>
+        <div class="step"><strong>4. Agent</strong><code>SimulatedShopper</code> sends prompt plus image to the LLM.</div>
+        <div class="step"><strong>5. Tool Call</strong>The LLM returns structured <code>add_to_cart</code> arguments.</div>
+        <div class="step"><strong>6. Logging</strong><code>ExperimentLogger</code> matches the tool call back to a product row.</div>
+      </div>
+
+      <div class="callout">
+        <p><strong>Important distinction:</strong> the default shopping flow is not a long multi-step browser planner. It is mostly a single-shot VLM product chooser over a screenshot, with tool calling used to make the purchase decision structured and scoreable.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Key Files To Read</h2>
+      <ol>
+        <li><span class="path">README.md</span>: project purpose, runtime modes, datasets, and output structure.</li>
+        <li><span class="path">run.py</span>: CLI entry point that chooses the runtime and model configs.</li>
+        <li><span class="path">agent/src/shopper.py</span>: the core shopping-agent loop.</li>
+        <li><span class="path">agent/src/core/mllm.py</span>: LangChain wrapper for provider-specific chat models, messages, images, and tool binding.</li>
+        <li><span class="path">agent/src/core/tools.py</span>: the <code>add_to_cart</code> tool schema.</li>
+        <li><span class="path">experiments/config.py</span>: experiment data model and default shopping prompt.</li>
+        <li><span class="path">experiments/runners/screenshot_runtime/base.py</span>: default screenshot-based runtime.</li>
+        <li><span class="path">agent/src/logger.py</span>: maps the model's tool call back to the product dataframe and writes results.</li>
+        <li><span class="path">sandbox/app.py</span>: mock storefront used by live browser experiments.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Core Code Path</h2>
+      <pre><code>run.py
+  -> ScreenshotRuntime.run()
+  -> ExperimentLoader.experiments_iter()
+  -> ScreenshotRuntime.run_single_experiment()
+  -> SimulatedShopper.arun()
+  -> LMMAgent.aget_response()
+  -> model emits add_to_cart(...)
+  -> ExperimentLogger.record_cart_item()
+  -> experiment_logs/.../experiment_data.csv</code></pre>
+    </section>
+
+    <section>
+      <h2>Python Concepts From The Q&amp;A</h2>
+
+      <div class="qa">
+        <p class="question">What does <code>async def main()</code> mean?</p>
+        <p class="answer">It defines <code>main</code> as an asynchronous coroutine. It can use <code>await</code> to pause while slow work, such as model calls or experiment execution, is in progress. <code>asyncio.run(main())</code> starts the event loop and runs it.</p>
+        <pre><code>async def main():
+    runtime = ScreenshotRuntime(...)
+    await runtime.run()
+
+if __name__ == "__main__":
+    asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">What does <code>@backoff.on_exception(...)</code> do?</p>
+        <p class="answer">It decorates a function with retry behavior. In <code>shopper.py</code>, it means retry when a <code>ValueError</code> occurs, wait one second between attempts, and stop after five total tries.</p>
+        <pre><code>@backoff.on_exception(backoff.constant, ValueError, max_tries=5, interval=1)
+async def _get_response(self) -&gt; AIMessage:
+    return await self.agent.get_response()</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">Are class annotations like <code>llm: BaseChatModel</code> global parameters?</p>
+        <p class="answer">No. They are type annotations for instance attributes. The real values are assigned later on <code>self</code> inside <code>__init__</code>.</p>
+        <pre><code>class LMMAgent:
+    llm: BaseChatModel
+    messages: List[SystemMessage | HumanMessage | AIMessage | ToolMessage]
+
+    def __init__(self, ...):
+        self.llm = ...
+        self.messages = []</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">Why are LLMs hosted in AWS Bedrock?</p>
+        <p class="answer">In this repo, not all LLMs are hosted in Bedrock. Bedrock is one supported provider backend, currently used for Amazon Nova Lite. Other configs route to OpenAI, Anthropic, or Gemini based on <code>engine_type</code>.</p>
+        <pre><code>if engine_type == EngineType.BEDROCK:
+    return ChatBedrock(...)
+elif engine_type == EngineType.OPENAI:
+    return ChatOpenAI(...)
+elif engine_type == EngineType.ANTHROPIC:
+    return ChatAnthropic(...)
+elif engine_type == EngineType.GEMINI:
+    return ChatGoogleGenerativeAI(...)</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">What does <code>self._llm_with_tools = cast(BaseChatModel, self.llm.bind_tools(self.tools))</code> do?</p>
+        <p class="answer">It creates a tool-enabled version of the chat model. <code>bind_tools</code> tells LangChain to include tool definitions in model requests. <code>cast</code> only helps the type checker; it does not change runtime behavior.</p>
+      </div>
+
+      <div class="qa">
+        <p class="question">What does <code>@staticmethod</code> do?</p>
+        <p class="answer">It marks a method that belongs logically inside a class but does not need <code>self</code> or <code>cls</code>. It can be called from the class or an instance.</p>
+        <pre><code>ExperimentData.model_output_dir(base_output_dir, model_params)
+data.model_output_dir(base_output_dir, model_params)</code></pre>
+      </div>
+
+      <div class="qa">
+        <p class="question">What does <code>@dataclass</code> do?</p>
+        <p class="answer">It automatically generates common class boilerplate such as <code>__init__</code> from the declared fields. In <code>ExperimentData</code>, it makes experiment records easy to construct and then runs <code>__post_init__</code> to generate a prompt if needed.</p>
+      </div>
+
+      <div class="qa">
+        <p class="question">What does <code>@property</code> do?</p>
+        <p class="answer">It lets a method be accessed like an attribute. In <code>ScreenshotRuntime</code>, <code>runtime.experiments_iter</code> calls the method and returns the configured experiment iterator.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Pydantic And LangChain Core</h2>
+
+      <h3>Pydantic</h3>
+      <p>Pydantic defines and validates structured contracts: model parameters, app settings, and tool arguments.</p>
+      <pre><code>class EngineParams(BaseModel):
+    engine_type: EngineType = Field(..., description="Type of LLM engine to use")
+    model: str = Field(..., description="Model name/identifier")
+    temperature: float = Field(0.0, ge=0.0, le=2.0)
+
+    @field_validator("model")
+    def validate_model(cls, v):
+        if not v or not v.strip():
+            raise ValueError("Model name cannot be empty")
+        return v.strip()</code></pre>
+
+      <pre><code>class AddToCartInput(BaseModel):
+    product_title: str = Field(description="The exact title shown in the screenshot.")
+    price: float = Field(description="The price of the product.")
+    rating: float = Field(description="The rating of the product.")
+    number_of_reviews: int = Field(description="The number of reviews.")</code></pre>
+
+      <h3>LangChain</h3>
+      <p>LangChain abstracts over model providers, formats chat messages, binds tools, and invokes the model.</p>
+      <pre><code>self.llm = LMMAgent._create_llm_from_params(engine_params)
+self.tools = LMMAgent._process_tools(tools or [])
+self._llm_with_tools = cast(BaseChatModel, self.llm.bind_tools(self.tools))
+
+response: BaseMessage = await self._llm_with_tools.ainvoke(self.messages)</code></pre>
+    </section>
+
+    <section>
+      <h2>One-Sentence Takeaway</h2>
+      <p>ACES turns shopping into a controlled model-evaluation problem: present a product screenshot, force a structured purchase decision, and compare how different models choose under different marketplace conditions.</p>
+    </section>
+  </main>
+</body>
+</html>
